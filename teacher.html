@@ -263,4 +263,332 @@
         <div class="players-grid" id="lobby-players"></div>
       </div>
 
-      <div style="margin-top:22px; display:flex; flex-wrap:wrap; gap:10px; justify
+      <div style="margin-top:22px; display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between;">
+        <button type="button" class="btn btn-coral" id="btn-delete-room">방 취소하기</button>
+        <button type="button" class="btn btn-lg btn-mint" id="btn-start-game">게임 시작 ▶</button>
+      </div>
+    </section>
+
+    <!-- 3. 진행 및 결과 화면 -->
+    <section id="game-panel" class="glass panel hidden">
+      <div class="section-title">
+        <div>
+          <span class="pill" id="game-status-pill">진행 중</span>
+          <span class="pill" id="game-timer" style="margin-left:6px;">02:00</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-yellow" id="btn-golden">황금 시간 (2배)</button>
+          <button type="button" class="btn btn-sm btn-purple" id="btn-blind-toggle">순위 가리기 토글</button>
+          <button type="button" class="btn btn-sm btn-coral" id="btn-end-game">게임 종료</button>
+        </div>
+      </div>
+
+      <div id="leaderboard"></div>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <script src="questions.js"></script>
+  <script>
+    (function () {
+      const { TOPICS, QUESTIONS, DEFAULT_QUESTION_IDS } = window.SR_QUESTIONS || {
+        TOPICS: [],
+        QUESTIONS: [],
+        DEFAULT_QUESTION_IDS: []
+      };
+      const { call, watch, toast, el, avatarEl, nowMs, fmtTime } = window.SR;
+
+      let activeTopic = 'all';
+      const selectedIds = new Set(DEFAULT_QUESTION_IDS);
+      let roomInfo = null;
+      let roomRow = null;
+      let playersMap = new Map();
+      let watcher = null;
+      let timerInterval = null;
+
+      const setupPanel = document.getElementById('setup-panel');
+      const lobbyPanel = document.getElementById('lobby-panel');
+      const gamePanel = document.getElementById('game-panel');
+
+      function updateSelectedCount() {
+        document.getElementById('selected-count').textContent = String(selectedIds.size);
+      }
+
+      function renderTopics() {
+        const bar = document.getElementById('topic-bar');
+        bar.innerHTML = '';
+        TOPICS.forEach((t) => {
+          const btn = el('button', {
+            type: 'button',
+            className: 'chip' + (activeTopic === t.id ? ' active' : ''),
+            text: t.icon + ' ' + t.name,
+            onClick: () => {
+              activeTopic = t.id;
+              renderTopics();
+              renderQuestions();
+            }
+          });
+          bar.appendChild(btn);
+        });
+      }
+
+      function renderQuestions() {
+        const list = document.getElementById('q-list');
+        list.innerHTML = '';
+        const filtered = activeTopic === 'all'
+          ? QUESTIONS
+          : QUESTIONS.filter((q) => q.topic === activeTopic);
+
+        filtered.forEach((q) => {
+          const checked = selectedIds.has(q.id);
+          const cb = el('input', {
+            type: 'checkbox',
+            checked: checked ? 'checked' : null
+          });
+          cb.checked = checked;
+          cb.addEventListener('change', () => {
+            if (cb.checked) selectedIds.add(q.id);
+            else selectedIds.delete(q.id);
+            card.classList.toggle('selected', cb.checked);
+            updateSelectedCount();
+          });
+
+          const card = el('label', {
+            className: 'q-item' + (checked ? ' selected' : '')
+          }, [
+            cb,
+            el('div', {}, [
+              el('div', { style: 'font-weight:900; font-size:0.95rem;', text: q.prompt }),
+              el('div', { style: 'font-size:0.82rem; color:var(--ink-soft); margin-top:4px;', text: '정답: ' + q.answer })
+            ])
+          ]);
+          list.appendChild(card);
+        });
+      }
+
+      function renderPlayers() {
+        const list = Array.from(playersMap.values());
+        document.getElementById('player-count').textContent = String(list.length);
+
+        const lobbyBox = document.getElementById('lobby-players');
+        lobbyBox.innerHTML = '';
+        if (!list.length) {
+          lobbyBox.appendChild(el('div', { style: 'color:var(--ink-soft); font-weight:700;', text: '아직 들어온 학생이 없습니다.' }));
+        } else {
+          list.forEach((p) => {
+            lobbyBox.appendChild(el('div', { className: 'player-chip' }, [
+              avatarEl(p.avatar),
+              el('span', { text: p.name })
+            ]));
+          });
+        }
+
+        const board = document.getElementById('leaderboard');
+        board.innerHTML = '';
+        const hideScores = Boolean(roomRow && roomRow.blind);
+        const sorted = [...list].sort((a, b) => (b.score || 0) - (a.score || 0));
+
+        sorted.forEach((p, idx) => {
+          board.appendChild(el('div', { className: 'board-row' }, [
+            el('div', { style: 'display:flex; align-items:center; gap:10px;' }, [
+              el('span', { text: (idx + 1) + '위' }),
+              avatarEl(p.avatar),
+              el('span', { text: p.name })
+            ]),
+            el('span', { text: hideScores ? '🔒 비공개' : (p.score || 0) + '점' })
+          ]));
+        });
+      }
+
+      function startTimerLoop() {
+        clearInterval(timerInterval);
+        timerInterval = setInterval(() => {
+          if (!roomRow || roomRow.status !== 'playing' || !roomRow.ends_at) return;
+          const rem = new Date(roomRow.ends_at).getTime() - nowMs();
+          document.getElementById('game-timer').textContent = fmtTime(rem);
+          if (rem <= 0) {
+            clearInterval(timerInterval);
+          }
+        }, 250);
+      }
+
+      function applyRoomState() {
+        if (!roomRow) return;
+        if (roomRow.status === 'waiting') {
+          setupPanel.classList.add('hidden');
+          lobbyPanel.classList.remove('hidden');
+          gamePanel.classList.add('hidden');
+        } else if (roomRow.status === 'playing' || roomRow.status === 'ended') {
+          setupPanel.classList.add('hidden');
+          lobbyPanel.classList.add('hidden');
+          gamePanel.classList.remove('hidden');
+          document.getElementById('game-status-pill').textContent =
+            roomRow.status === 'ended' ? '게임 종료' : '진행 중';
+          startTimerLoop();
+        }
+        renderPlayers();
+      }
+
+      async function loadInitialRoomData(roomId) {
+        if (!window.SR.db) return;
+        const { data: rData } = await window.SR.db.from('rooms').select('*').eq('id', roomId).single();
+        if (rData) roomRow = rData;
+
+        const { data: pData } = await window.SR.db.from('players').select('*').eq('room_id', roomId);
+        playersMap.clear();
+        (pData || []).forEach((p) => playersMap.set(p.id, p));
+
+        applyRoomState();
+      }
+
+      document.getElementById('btn-select-all').addEventListener('click', () => {
+        QUESTIONS.forEach((q) => selectedIds.add(q.id));
+        updateSelectedCount();
+        renderQuestions();
+      });
+
+      document.getElementById('btn-clear-all').addEventListener('click', () => {
+        selectedIds.clear();
+        updateSelectedCount();
+        renderQuestions();
+      });
+
+      document.getElementById('btn-create-room').addEventListener('click', async () => {
+        const ids = Array.from(selectedIds);
+        if (ids.length < 4) {
+          toast('문제를 4개 이상 선택해 주세요!');
+          return;
+        }
+        const btn = document.getElementById('btn-create-room');
+        btn.disabled = true;
+        try {
+          const res = await call('create_room', {
+            p_question_ids: ids,
+            p_duration_sec: Number(document.getElementById('opt-duration').value),
+            p_mystery_box: document.getElementById('opt-mystery').value === 'true',
+            p_blind_last_30: document.getElementById('opt-blind').value === 'true'
+          });
+          roomInfo = res;
+          roomRow = {
+            id: res.room_id,
+            code: res.code,
+            status: 'waiting',
+            blind: false
+          };
+
+          document.getElementById('lobby-code').textContent = res.code;
+          const studentUrl = new URL('student.html?code=' + encodeURIComponent(res.code), window.location.href).href;
+          document.getElementById('qr-img').src =
+            'https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=' + encodeURIComponent(studentUrl);
+
+          setupPanel.classList.add('hidden');
+          lobbyPanel.classList.remove('hidden');
+          renderPlayers();
+
+          if (watcher) watcher.unsubscribe();
+          watcher = watch(res.room_id, (table, payload) => {
+            if (table === 'rooms' && payload.new) {
+              roomRow = payload.new;
+              applyRoomState();
+            } else if (table === 'players') {
+              if (payload.eventType === 'DELETE' && payload.old) {
+                playersMap.delete(payload.old.id);
+              } else if (payload.new) {
+                playersMap.set(payload.new.id, payload.new);
+              }
+              renderPlayers();
+            }
+          });
+
+          await loadInitialRoomData(res.room_id);
+          toast('방이 만들어졌습니다! 방 번호: ' + res.code);
+        } catch (err) {
+          toast('방 만들기 실패: ' + err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      document.getElementById('btn-delete-room').addEventListener('click', async () => {
+        if (!roomInfo) return;
+        try {
+          await call('delete_room', {
+            p_room_id: roomInfo.room_id,
+            p_host_secret: roomInfo.host_secret
+          });
+          if (watcher) watcher.unsubscribe();
+          roomInfo = null;
+          roomRow = null;
+          playersMap.clear();
+          lobbyPanel.classList.add('hidden');
+          gamePanel.classList.add('hidden');
+          setupPanel.classList.remove('hidden');
+          toast('방이 삭제되었습니다.');
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+
+      document.getElementById('btn-start-game').addEventListener('click', async () => {
+        if (!roomInfo) return;
+        try {
+          await call('start_game', {
+            p_room_id: roomInfo.room_id,
+            p_host_secret: roomInfo.host_secret
+          });
+          toast('게임을 시작합니다!');
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+
+      document.getElementById('btn-golden').addEventListener('click', async () => {
+        if (!roomInfo) return;
+        try {
+          await call('set_golden', {
+            p_room_id: roomInfo.room_id,
+            p_host_secret: roomInfo.host_secret,
+            p_sec: 20
+          });
+          toast('황금 시간 발동! (20초간 2배 점수)');
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+
+      document.getElementById('btn-blind-toggle').addEventListener('click', async () => {
+        if (!roomInfo || !roomRow) return;
+        try {
+          await call('set_blind', {
+            p_room_id: roomInfo.room_id,
+            p_host_secret: roomInfo.host_secret,
+            p_blind: !roomRow.blind
+          });
+          toast('순위 공개 상태를 전환했습니다.');
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+
+      document.getElementById('btn-end-game').addEventListener('click', async () => {
+        if (!roomInfo) return;
+        try {
+          await call('end_game', {
+            p_room_id: roomInfo.room_id,
+            p_host_secret: roomInfo.host_secret
+          });
+          toast('게임을 종료했습니다.');
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+
+      updateSelectedCount();
+      renderTopics();
+      renderQuestions();
+    })();
+  </script>
+</body>
+</html>
