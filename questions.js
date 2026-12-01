@@ -234,4 +234,18 @@
     {
       id: 'q18',
       topic: 'special',
-      prompt: '정사각형은 직사각형이면서 동시에 마름모이기도 합니다. 맞나요
+      prompt: '정사각형은 직사각형이면서 동시에 마름모이기도 합니다. 맞나요?',
+      choices: ['네, 맞습니다', '아니요, 틀립니다'],
+      answer: '네, 맞습니다',
+      points: 100
+    }
+  ];
+
+  const DEFAULT_QUESTION_IDS = QUESTIONS.slice(0, 12).map((q) => q.id);
+
+  window.SR_QUESTIONS = {
+    TOPICS,
+    QUESTIONS,
+    DEFAULT_QUESTION_IDS
+  };
+})();
