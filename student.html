@@ -82,4 +82,261 @@
 <body>
   <div class="wrap">
     <div style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
-      <a class="
+      <a class="btn btn-sm" href="index.html">← 홈으로</a>
+      <span class="pill" id="score-pill">점수: 0점</span>
+    </div>
+
+    <!-- 1. 입장 화면 -->
+    <section id="join-panel" class="glass panel">
+      <h1 style="font-size:1.5rem; font-weight:900; margin-bottom:16px;">🎒 사각형 탐험대 입장</h1>
+
+      <div class="field">
+        <label for="room-code">방 번호 (4자리)</label>
+        <input class="input" id="room-code" type="text" maxlength="4" placeholder="예: 1234" />
+      </div>
+
+      <div class="field">
+        <label for="player-name">내 이름 (1~10자)</label>
+        <input class="input" id="player-name" type="text" maxlength="10" placeholder="이름을 입력하세요" />
+      </div>
+
+      <div class="field">
+        <label>아바타 고르기</label>
+        <div class="avatar-picker" id="avatar-picker"></div>
+      </div>
+
+      <button type="button" class="btn btn-lg btn-mint" style="width:100%;" id="btn-join">탐험 시작하기!</button>
+    </section>
+
+    <!-- 2. 대기 화면 -->
+    <section id="wait-panel" class="glass panel hidden" style="text-align:center;">
+      <div style="font-size:2.4rem;">⏳</div>
+      <h2 style="font-size:1.4rem; font-weight:900; margin-top:8px;">선생님이 게임을 시작하기를 기다리는 중...</h2>
+      <p style="color:var(--ink-soft); font-weight:700; margin-top:8px;">잠시만 기다려 주세요!</p>
+    </section>
+
+    <!-- 3. 문제 풀이 화면 -->
+    <section id="play-panel" class="glass panel hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <span class="pill" id="q-seq-pill">문제 #1</span>
+        <span class="pill" id="play-timer">02:00</span>
+      </div>
+      <div id="fig-box" style="margin-bottom:12px;"></div>
+      <h2 id="q-prompt" style="font-size:1.2rem; font-weight:900; line-height:1.5;"></h2>
+      <div class="choices" id="q-choices"></div>
+      <div id="feedback-box" style="margin-top:14px; font-weight:900; min-height:24px;"></div>
+    </section>
+
+    <!-- 4. 종료 화면 -->
+    <section id="end-panel" class="glass panel hidden" style="text-align:center;">
+      <div style="font-size:2.6rem;">🏆</div>
+      <h2 style="font-size:1.5rem; font-weight:900; margin-top:8px;">탐험 종료!</h2>
+      <p id="final-score-text" style="font-size:1.15rem; font-weight:800; margin-top:10px;"></p>
+      <a class="btn btn-yellow" style="margin-top:18px;" href="student.html">다시 참여하기</a>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <script src="questions.js"></script>
+  <script>
+    (function () {
+      const { QUESTIONS } = window.SR_QUESTIONS || { QUESTIONS: [] };
+      const qMap = new Map(QUESTIONS.map((q) => [q.id, q]));
+      const { call, watch, toast, el, avatarEl, avatarList, nowMs, fmtTime } = window.SR;
+
+      let chosenAvatar = 'panda';
+      let session = null;
+      let currentQ = null;
+      let currentSeq = 1;
+      let myScore = 0;
+      let endsAt = null;
+      let timerId = null;
+      let locked = false;
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('code')) {
+        document.getElementById('room-code').value = params.get('code').slice(0, 4);
+      }
+
+      const picker = document.getElementById('avatar-picker');
+      avatarList().forEach((av) => {
+        const btn = el('button', {
+          type: 'button',
+          className: 'av-choice' + (av === chosenAvatar ? ' active' : ''),
+          onClick: () => {
+            chosenAvatar = av;
+            picker.querySelectorAll('.av-choice').forEach((c) => c.classList.remove('active'));
+            btn.classList.add('active');
+          }
+        }, [avatarEl(av)]);
+        picker.appendChild(btn);
+      });
+
+      function showPanel(id) {
+        ['join-panel', 'wait-panel', 'play-panel', 'end-panel'].forEach((pid) => {
+          document.getElementById(pid).classList.toggle('hidden', pid !== id);
+        });
+      }
+
+      function startTimer() {
+        clearInterval(timerId);
+        timerId = setInterval(() => {
+          if (!endsAt) return;
+          const rem = new Date(endsAt).getTime() - nowMs();
+          document.getElementById('play-timer').textContent = fmtTime(rem);
+          if (rem <= 0) {
+            clearInterval(timerId);
+            finishGame();
+          }
+        }, 250);
+      }
+
+      function finishGame() {
+        clearInterval(timerId);
+        showPanel('end-panel');
+        document.getElementById('final-score-text').textContent = '최종 점수: ' + myScore + '점';
+      }
+
+      async function loadNextQuestion() {
+        if (!session) return;
+        locked = false;
+        document.getElementById('feedback-box').textContent = '';
+        try {
+          const res = await call('next_question', {
+            p_room_id: session.room_id,
+            p_player_id: session.player_id,
+            p_token: session.token
+          });
+          if (res.status !== 'ok') {
+            finishGame();
+            return;
+          }
+          currentSeq = res.q_seq || 1;
+          currentQ = qMap.get(res.question_id) || QUESTIONS[0];
+          if (!currentQ) return;
+
+          document.getElementById('q-seq-pill').textContent = '문제 #' + currentSeq;
+          document.getElementById('q-prompt').textContent = currentQ.prompt;
+
+          const figBox = document.getElementById('fig-box');
+          figBox.innerHTML = '';
+          if (typeof currentQ.renderFigure === 'function') {
+            figBox.appendChild(currentQ.renderFigure());
+          }
+
+          const choiceBox = document.getElementById('q-choices');
+          choiceBox.innerHTML = '';
+          currentQ.choices.forEach((choice) => {
+            const btn = el('button', {
+              type: 'button',
+              className: 'btn choice-btn',
+              text: choice,
+              onClick: () => handleAnswer(choice)
+            });
+            choiceBox.appendChild(btn);
+          });
+        } catch (err) {
+          toast('문제 불러오기 오류: ' + err.message);
+        }
+      }
+
+      async function handleAnswer(choice) {
+        if (locked || !currentQ || !session) return;
+        locked = true;
+        const isCorrect = choice === currentQ.answer;
+
+        try {
+          const res = await call('submit_answer', {
+            p_room_id: session.room_id,
+            p_player_id: session.player_id,
+            p_token: session.token,
+            p_question_id: currentQ.id,
+            p_q_seq: currentSeq,
+            p_is_correct: isCorrect,
+            p_correct_answer: currentQ.answer,
+            p_topic: currentQ.topic,
+            p_base_points: currentQ.points || 100
+          });
+
+          if (res.status === 'closed') {
+            finishGame();
+            return;
+          }
+
+          if (typeof res.score === 'number') {
+            myScore = res.score;
+            document.getElementById('score-pill').textContent = '점수: ' + myScore + '점';
+          }
+
+          const fb = document.getElementById('feedback-box');
+          if (res.status === 'correct') {
+            const bonusText = res.bonus > 0 ? ' (보너스 +' + res.bonus + ')' : '';
+            fb.style.color = 'var(--mint-d)';
+            fb.textContent = '정답! +' + (res.gain || 100) + '점' + bonusText;
+          } else {
+            fb.style.color = 'var(--coral-d)';
+            fb.textContent = '아쉬워요! 정답: ' + currentQ.answer;
+          }
+
+          setTimeout(loadNextQuestion, 850);
+        } catch (err) {
+          locked = false;
+          toast('답안 제출 실패: ' + err.message);
+        }
+      }
+
+      document.getElementById('btn-join').addEventListener('click', async () => {
+        const code = document.getElementById('room-code').value.trim();
+        const name = document.getElementById('player-name').value.trim();
+        if (!code || !name) {
+          toast('방 번호와 이름을 모두 입력해 주세요!');
+          return;
+        }
+
+        const btn = document.getElementById('btn-join');
+        btn.disabled = true;
+        try {
+          const res = await call('join_room', {
+            p_code: code,
+            p_name: name,
+            p_avatar: chosenAvatar
+          });
+          session = res;
+          showPanel('wait-panel');
+          toast('입장 완료! 게임 시작을 기다려 주세요.');
+
+          watch(res.room_id, (table, payload) => {
+            if (table === 'rooms' && payload.new) {
+              const r = payload.new;
+              if (r.status === 'playing') {
+                endsAt = r.ends_at;
+                showPanel('play-panel');
+                startTimer();
+                if (!currentQ) loadNextQuestion();
+              } else if (r.status === 'ended') {
+                finishGame();
+              }
+            }
+          });
+
+          if (window.SR.db) {
+            const { data: rData } = await window.SR.db.from('rooms').select('*').eq('id', res.room_id).single();
+            if (rData && rData.status === 'playing') {
+              endsAt = rData.ends_at;
+              showPanel('play-panel');
+              startTimer();
+              loadNextQuestion();
+            }
+          }
+        } catch (err) {
+          toast('입장 실패: ' + err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
