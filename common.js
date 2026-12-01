@@ -1,182 +1,147 @@
-// =====================================================================
-// Shape Race! 사각형 탐험대 · 공통 도구 (교사 화면과 학생 화면이 함께 사용)
-// =====================================================================
-
-// 1) Supabase 연결 ------------------------------------------------------
-const db = supabase.createClient(window.APP_CONFIG.SUPABASE_URL, window.APP_CONFIG.SUPABASE_KEY);
-
-// 2) 아바타와 색 ----------------------------------------------------------
-const AVATARS = {
-  zebra: '🦓', panda: '🐼', lion: '🦁', tiger: '🐯',
-  koala: '🐨', rabbit: '🐰', bear: '🐻', fox: '🦊'
-};
-const AVATAR_COLORS = ['#8B6FD6', '#F08A9B', '#5CC7A8', '#6FB6F0', '#F5B841'];
-
-function colorFor(id) {
-  let h = 0;
-  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return AVATAR_COLORS[h % AVATAR_COLORS.length];
-}
-
-// 3) 서버 시계 맞추기: 모든 화면이 같은 시계(DB 서버 시각)를 기준으로 ---------
-let clockOffset = 0;
-
-function syncClock(serverNowText, sentAt) {
-  if (!serverNowText) return;
-  const receivedAt = Date.now();
-  clockOffset = new Date(serverNowText).getTime() - (sentAt + receivedAt) / 2;
-}
-
-function serverNow() {
-  return Date.now() + clockOffset;
-}
-
-function secondsLeft(endsAt) {
-  if (!endsAt) return 0;
-  return Math.max(0, (new Date(endsAt).getTime() - serverNow()) / 1000);
-}
-
-function mmss(sec) {
-  const s = Math.max(0, Math.ceil(sec));
-  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-}
-
-// 4) DB 함수 부르기 (오류는 알아듣기 쉬운 말로) ------------------------------
-const ERROR_TEXT = {
-  room_not_found: '방 번호를 다시 확인해 주세요.',
-  name_taken: '같은 이름이 이미 있어요. 다른 이름을 써 주세요.',
-  players_name_check: '이름은 1~10글자로 써 주세요.',
-  not_host: '이 방을 만든 선생님 화면에서만 할 수 있어요.',
-  not_waiting: '이미 시작한 게임이에요.',
-  invalid_player: '입장 정보가 없어요. 다시 들어와 주세요.',
-  word_ids_check: '문제를 4개 이상 골라 주세요.',
-  'Failed to fetch': '인터넷 연결을 확인해 주세요.'
-};
-
-function friendly(message) {
-  const text = String(message || '');
-  for (const key in ERROR_TEXT) {
-    if (text.includes(key)) return ERROR_TEXT[key];
-  }
-  return '문제가 생겼어요: ' + text;
-}
-
-async function call(fn, args = {}) {
-  const sentAt = Date.now();
-  const { data, error } = await db.rpc(fn, args);
-  if (error) throw new Error(friendly(error.message));
-  if (data && data.server_now) syncClock(data.server_now, sentAt);
-  return data;
-}
-
-// 5) 실시간 구독 + 연결이 안 되면 자동 새로고침(폴링)으로 대신 -----------------
-function watch({ name, tables, onChange, refresh, pollMs = 2000 }) {
-  let pollTimer = null;
-
-  const startPolling = () => {
-    if (pollTimer) return;
-    pollTimer = setInterval(refresh, pollMs);
-    setConn('poll');
-  };
-
-  const channel = db.channel(name);
-  for (const t of tables) {
-    channel.on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: t.table, filter: t.filter },
-      onChange
-    );
+(function () {
+  const cfg = window.APP_CONFIG || {};
+  if (!cfg.SUPABASE_URL || !cfg.SUPABASE_KEY) {
+    console.error('config.js의 SUPABASE_URL 또는 SUPABASE_KEY가 비어 있습니다.');
   }
 
-  const fallback = setTimeout(startPolling, 6000);
+  const supabaseLib = window.supabase;
+  const db = supabaseLib
+    ? supabaseLib.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      })
+    : null;
 
-  channel.subscribe((status) => {
-    if (status === 'SUBSCRIBED') {
-      clearTimeout(fallback);
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
+  let clockOffset = 0;
+
+  function syncClock(serverNow) {
+    if (!serverNow) return;
+    const ms = new Date(serverNow).getTime();
+    if (!Number.isNaN(ms)) {
+      clockOffset = ms - Date.now();
+    }
+  }
+
+  function nowMs() {
+    return Date.now() + clockOffset;
+  }
+
+  async function call(fnName, params = {}) {
+    if (!db) {
+      throw new Error('Supabase 클라이언트가 초기화되지 않았습니다. config.js를 확인해 주세요.');
+    }
+    const { data, error } = await db.rpc(fnName, params);
+    if (error) {
+      throw new Error(error.message || fnName + ' 호출 실패');
+    }
+    if (data && data.server_now) {
+      syncClock(data.server_now);
+    }
+    return data;
+  }
+
+  function watch(roomId, onChange) {
+    if (!db || !roomId) {
+      return { unsubscribe() {} };
+    }
+
+    const channel = db
+      .channel('shape-race-' + roomId + '-' + Math.random().toString(36).slice(2, 8))
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'rooms', filter: 'id=eq.' + roomId },
+        (payload) => onChange('rooms', payload)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'players', filter: 'room_id=eq.' + roomId },
+        (payload) => onChange('players', payload)
+      )
+      .subscribe();
+
+    return {
+      unsubscribe() {
+        db.removeChannel(channel);
       }
-      setConn('live');
-      refresh();
-    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-      startPolling();
-    }
-  });
+    };
+  }
 
-  const safety = setInterval(refresh, 10000);
-
-  return {
-    stop() {
-      clearTimeout(fallback);
-      clearInterval(pollTimer);
-      clearInterval(safety);
-      db.removeChannel(channel);
+  function toast(msg) {
+    let node = document.getElementById('sr-toast');
+    if (!node) {
+      node = document.createElement('div');
+      node.id = 'sr-toast';
+      node.className = 'toast';
+      document.body.appendChild(node);
     }
+    node.textContent = msg;
+    node.classList.add('show');
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => {
+      node.classList.remove('show');
+    }, 2400);
+  }
+
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => {
+      if (v === undefined || v === null) return;
+      if (k === 'className') {
+        node.className = v;
+      } else if (k === 'text') {
+        node.textContent = v;
+      } else if (k === 'html') {
+        node.innerHTML = v;
+      } else if (k.startsWith('on') && typeof v === 'function') {
+        node.addEventListener(k.slice(2).toLowerCase(), v);
+      } else {
+        node.setAttribute(k, String(v));
+      }
+    });
+
+    const list = Array.isArray(children) ? children : [children];
+    list.forEach((child) => {
+      if (child === null || child === undefined || child === false) return;
+      if (typeof child === 'string' || typeof child === 'number') {
+        node.appendChild(document.createTextNode(String(child)));
+      } else {
+        node.appendChild(child);
+      }
+    });
+    return node;
+  }
+
+  const AVATAR_MAP = {
+    panda: '🐼',
+    fox: '🦊',
+    frog: '🐸',
+    bunny: '🐰',
+    tiger: '🐯',
+    penguin: '🐧'
   };
-}
 
-function setConn(mode) {
-  let connEl = document.querySelector('.conn');
-  if (!connEl) {
-    connEl = document.createElement('div');
-    connEl.className = 'conn';
-    document.body.appendChild(connEl);
+  function avatarEl(key, sizeClass = '') {
+    const safeKey = AVATAR_MAP[key] ? key : 'panda';
+    const cls = ['avatar', 'av-' + safeKey, sizeClass].filter(Boolean).join(' ');
+    return el('span', { className: cls, text: AVATAR_MAP[safeKey] });
   }
-  connEl.classList.toggle('poll', mode === 'poll');
-  connEl.textContent = mode === 'poll' ? '자동 새로고침 중' : '실시간 연결됨';
-}
 
-// 6) 작은 도구들 -----------------------------------------------------------
-function toast(message, ms = 2600) {
-  const noticeEl = document.createElement('div');
-  noticeEl.className = 'toast pop';
-  noticeEl.setAttribute('role', 'status');
-  noticeEl.textContent = message;
-  document.body.appendChild(noticeEl);
-  setTimeout(() => noticeEl.remove(), ms);
-}
-
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'class') node.className = v;
-    else if (k === 'style') node.style.cssText = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v !== false && v != null) node.setAttribute(k, v === true ? '' : v);
+  function fmtTime(ms) {
+    const sec = Math.max(0, Math.ceil(ms / 1000));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
   }
-  for (const c of children.flat()) {
-    if (c == null || c === false) continue;
-    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return node;
-}
 
-function avatarEl(player, size = 44) {
-  return el(
-    'span',
-    {
-      class: 'avatar',
-      style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.55)}px;background:${colorFor(player.id)}`,
-      'aria-hidden': 'true'
-    },
-    AVATARS[player.avatar] || '🙂'
-  );
-}
-
-function sortPlayers(list) {
-  return [...list].sort(
-    (a, b) =>
-      b.score - a.score ||
-      b.correct - a.correct ||
-      new Date(a.joined_at) - new Date(b.joined_at)
-  );
-}
-
-function withJosa(name, a, b) {
-  const code = name.charCodeAt(name.length - 1);
-  const hasFinal = code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 !== 0;
-  return name + (hasFinal ? a : b);
-}
-
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.SR = {
+    db,
+    call,
+    watch,
+    toast,
+    el,
+    avatarEl,
+    avatarEmoji: (k) => AVATAR_MAP[k] || '🐼',
+    avatarList: () => Object.keys(AVATAR_MAP),
+    nowMs,
+    fmtTime
+  };
+})();
