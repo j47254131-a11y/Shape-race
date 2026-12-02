@@ -281,6 +281,7 @@
         <div>
           <span class="pill" id="game-status-pill">진행 중</span>
           <span class="pill" id="game-timer" style="margin-left:6px;">02:00</span>
+          <span class="pill" id="golden-pill" style="margin-left:6px; display:none; background:var(--yellow);"></span>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-sm btn-yellow" id="btn-golden">황금 시간 (2배)</button>
@@ -550,7 +551,7 @@
         }
       });
 
-      document.getElementById('btn-golden').addEventListener('click', async () => {
+   document.getElementById('btn-golden').addEventListener('click', async () => {
         if (!roomInfo) return;
         try {
           await call('set_golden', {
@@ -558,6 +559,10 @@
             p_host_secret: roomInfo.host_secret,
             p_sec: 20
           });
+          goldenUntil = nowMs() + 20000;
+          updateGoldenBadge();
+          clearInterval(goldenInterval);
+          goldenInterval = setInterval(updateGoldenBadge, 250);
           toast('황금 시간 발동! (20초간 2배 점수)');
         } catch (err) {
           toast(err.message);
