@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="style.css" />
   <style>
     .wrap {
-      max-width: 640px;
+      max-width: 680px;
       margin: 0 auto;
       padding: 20px 16px 56px;
       position: relative;
@@ -29,6 +29,7 @@
       display: block;
       font-weight: 900;
       margin-bottom: 8px;
+      font-size: 1rem;
     }
 
     .input {
@@ -53,6 +54,7 @@
       padding: 6px;
       background: #fff;
       cursor: pointer;
+      transition: transform 0.1s ease, background 0.12s ease;
     }
 
     .av-choice.active {
@@ -60,18 +62,37 @@
       transform: translateY(-2px);
     }
 
+    .q-header-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .fig-stage {
+      background: #ffffff;
+      border: 2px solid var(--ink);
+      border-radius: 16px;
+      padding: 10px;
+      margin-bottom: 14px;
+    }
+
+    .fig-stage:empty {
+      display: none;
+    }
+
     .choices {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 10px;
-      margin-top: 14px;
+      gap: 11px;
+      margin-top: 16px;
     }
 
-    .choice-btn {
-      width: 100%;
-      text-align: left;
-      justify-content: flex-start;
-      padding: 14px 16px;
+    @media (min-width: 560px) {
+      .choices.two-col {
+        grid-template-columns: 1fr 1fr;
+      }
     }
 
     .hidden {
@@ -88,7 +109,7 @@
 
     <!-- 1. 입장 화면 -->
     <section id="join-panel" class="glass panel">
-      <h1 style="font-size:1.5rem; font-weight:900; margin-bottom:16px;">🎒 사각형 탐험대 입장</h1>
+      <h1 style="font-size:1.55rem; font-weight:900; margin-bottom:16px;">🎒 사각형 탐험대 입장</h1>
 
       <div class="field">
         <label for="room-code">방 번호 (4자리)</label>
@@ -117,22 +138,26 @@
 
     <!-- 3. 문제 풀이 화면 -->
     <section id="play-panel" class="glass panel hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div class="q-header-bar">
         <span class="pill" id="q-seq-pill">문제 #1</span>
         <span class="pill" id="play-timer">02:00</span>
       </div>
-      <div id="fig-box" style="margin-bottom:12px;"></div>
-      <h2 id="q-prompt" style="font-size:1.2rem; font-weight:900; line-height:1.5;"></h2>
+
+      <div class="q-card">
+        <div class="fig-stage" id="fig-box"></div>
+        <h2 id="q-prompt" class="q-prompt-text"></h2>
+      </div>
+
       <div class="choices" id="q-choices"></div>
-      <div id="feedback-box" style="margin-top:14px; font-weight:900; min-height:24px;"></div>
+      <div id="feedback-box" class="hidden"></div>
     </section>
 
-    <!-- 4. 종료 화면 -->
-    <section id="end-panel" class="glass panel hidden" style="text-align:center;">
-      <div style="font-size:2.6rem;">🏆</div>
-      <h2 style="font-size:1.5rem; font-weight:900; margin-top:8px;">탐험 종료!</h2>
-      <p id="final-score-text" style="font-size:1.15rem; font-weight:800; margin-top:10px;"></p>
-      <a class="btn btn-yellow" style="margin-top:18px;" href="student.html">다시 참여하기</a>
+    <!-- 4. 종료 및 시상식 화면 -->
+    <section id="end-panel" class="glass panel hidden">
+      <div id="ceremony-box"></div>
+      <div style="text-align:center; margin-top:20px;">
+        <a class="btn btn-yellow" href="student.html">다시 참여하기</a>
+      </div>
     </section>
   </div>
 
@@ -154,6 +179,7 @@
       let endsAt = null;
       let timerId = null;
       let locked = false;
+      let finished = false;
 
       const params = new URLSearchParams(window.location.search);
       if (params.get('code')) {
@@ -174,6 +200,15 @@
         picker.appendChild(btn);
       });
 
+      function shuffleChoices(choices) {
+        const arr = [...(choices || [])];
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        return arr;
+      }
+
       function showPanel(id) {
         ['join-panel', 'wait-panel', 'play-panel', 'end-panel'].forEach((pid) => {
           document.getElementById(pid).classList.toggle('hidden', pid !== id);
@@ -183,7 +218,7 @@
       function startTimer() {
         clearInterval(timerId);
         timerId = setInterval(() => {
-          if (!endsAt) return;
+          if (!endsAt || finished) return;
           const rem = new Date(endsAt).getTime() - nowMs();
           document.getElementById('play-timer').textContent = fmtTime(rem);
           if (rem <= 0) {
@@ -193,16 +228,103 @@
         }, 250);
       }
 
-      function finishGame() {
+      async function renderAwardCeremony(containerEl) {
+        containerEl.innerHTML = '';
+        let ranked = [];
+
+        if (window.SR.db && session && session.room_id) {
+          const { data: players } = await window.SR.db
+            .from('players')
+            .select('*')
+            .eq('room_id', session.room_id);
+          ranked = [...(players || [])].sort((a, b) => (b.score || 0) - (a.score || 0));
+        }
+
+        const myId = session && session.player_id;
+        let myIndex = ranked.findIndex((p) => p.id === myId);
+
+        if (myIndex === -1 && session) {
+          ranked.push({
+            id: myId || 'me',
+            name: document.getElementById('player-name').value.trim() || '나',
+            avatar: chosenAvatar,
+            score: myScore
+          });
+          ranked.sort((a, b) => (b.score || 0) - (a.score || 0));
+          myIndex = ranked.findIndex((p) => p.id === (myId || 'me'));
+        }
+
+        const myRank = myIndex >= 0 ? myIndex + 1 : 1;
+        const myEntry = myIndex >= 0 ? ranked[myIndex] : { score: myScore };
+        const medals = ['🥇', '🥈', '🥉'];
+        const titleBadge =
+          myRank === 1
+            ? '👑 사각형 대장!'
+            : myRank <= 3
+              ? '🌟 명예 탐험대원!'
+              : '📐 도형 수호자!';
+
+        containerEl.appendChild(
+          el('div', { className: 'ceremony-header' }, [
+            el('div', { className: 'pill', text: '🏆 탐험 완료 시상식' }),
+            el('div', { className: 'ceremony-title', text: '사각형 탐험대 명예의 전당!' }),
+            el('div', {
+              style: 'margin-top:8px; font-weight:900; font-size:1.05rem; color:var(--ink);',
+              text: `${myRank}위 · ${myEntry.score || 0}점 · ${titleBadge}`
+            })
+          ])
+        );
+
+        const top3 = ranked.slice(0, 3);
+        if (top3.length) {
+          const podium = el('div', { className: 'podium-grid' });
+          top3.forEach((p, i) => {
+            podium.appendChild(
+              el('div', { className: `podium-card rank-${i + 1}` }, [
+                el('div', { style: 'font-size:1.6rem; font-weight:900;', text: medals[i] || `${i + 1}등` }),
+                el('div', { style: 'margin:8px 0;' }, [avatarEl(p.avatar)]),
+                el('div', { style: 'font-weight:900; font-size:1.05rem;', text: p.name }),
+                el('div', {
+                  style: 'font-weight:800; color:var(--ink-soft); margin-top:4px;',
+                  text: `${p.score || 0}점`
+                })
+              ])
+            );
+          });
+          containerEl.appendChild(podium);
+        }
+
+        const listEl = el('div', { className: 'rank-list' });
+        ranked.forEach((p, idx) => {
+          const isMe = myId ? p.id === myId : idx === myIndex;
+          listEl.appendChild(
+            el('div', { className: 'rank-row' + (isMe ? ' is-me' : '') }, [
+              el('span', { text: `${idx + 1}위 · ${p.name}` + (isMe ? ' (나)' : '') }),
+              el('span', { text: `${p.score || 0}점` })
+            ])
+          );
+        });
+        containerEl.appendChild(listEl);
+      }
+
+      async function finishGame() {
+        if (finished) return;
+        finished = true;
         clearInterval(timerId);
         showPanel('end-panel');
-        document.getElementById('final-score-text').textContent = '최종 점수: ' + myScore + '점';
+        await renderAwardCeremony(document.getElementById('ceremony-box'));
+      }
+
+      function resetFeedback() {
+        const fb = document.getElementById('feedback-box');
+        fb.className = 'hidden';
+        fb.textContent = '';
       }
 
       async function loadNextQuestion() {
-        if (!session) return;
+        if (!session || finished) return;
         locked = false;
-        document.getElementById('feedback-box').textContent = '';
+        resetFeedback();
         try {
           const res = await call('next_question', {
             p_room_id: session.room_id,
@@ -226,15 +348,21 @@
             figBox.appendChild(currentQ.renderFigure());
           }
 
+          const shuffled = shuffleChoices(currentQ.choices);
           const choiceBox = document.getElementById('q-choices');
           choiceBox.innerHTML = '';
-          currentQ.choices.forEach((choice) => {
+          choiceBox.classList.toggle('two-col', shuffled.length === 2);
+
+          shuffled.forEach((choice, idx) => {
             const btn = el('button', {
               type: 'button',
-              className: 'btn choice-btn',
-              text: choice,
-              onClick: () => handleAnswer(choice)
-            });
+              className: 'choice-btn',
+              'data-choice': choice,
+              onClick: () => handleAnswer(choice, btn)
+            }, [
+              el('span', { className: 'choice-num', text: String(idx + 1) }),
+              el('span', { text: choice })
+            ]);
             choiceBox.appendChild(btn);
           });
         } catch (err) {
@@ -242,10 +370,21 @@
         }
       }
 
-      async function handleAnswer(choice) {
-        if (locked || !currentQ || !session) return;
+      async function handleAnswer(choice, clickedBtn) {
+        if (locked || !currentQ || !session || finished) return;
         locked = true;
         const isCorrect = choice === currentQ.answer;
+
+        const allBtns = Array.from(document.querySelectorAll('#q-choices .choice-btn'));
+        allBtns.forEach((b) => {
+          b.disabled = true;
+          if (b.getAttribute('data-choice') === currentQ.answer) {
+            b.classList.add('is-correct');
+          }
+        });
+        if (!isCorrect && clickedBtn) {
+          clickedBtn.classList.add('is-wrong');
+        }
 
         try {
           const res = await call('submit_answer', {
@@ -271,18 +410,25 @@
           }
 
           const fb = document.getElementById('feedback-box');
+          fb.classList.remove('hidden', 'ok', 'no');
+          fb.classList.add('feedback-banner');
+
           if (res.status === 'correct') {
             const bonusText = res.bonus > 0 ? ' (보너스 +' + res.bonus + ')' : '';
-            fb.style.color = 'var(--mint-d)';
+            fb.classList.add('ok');
             fb.textContent = '정답! +' + (res.gain || 100) + '점' + bonusText;
           } else {
-            fb.style.color = 'var(--coral-d)';
-            fb.textContent = '아쉬워요! 정답: ' + currentQ.answer;
+            fb.classList.add('no');
+            fb.textContent = '아쉬워요! 정답은 "' + currentQ.answer + '"예요.';
           }
 
-          setTimeout(loadNextQuestion, 850);
+          setTimeout(loadNextQuestion, 950);
         } catch (err) {
           locked = false;
+          allBtns.forEach((b) => {
+            b.disabled = false;
+            b.classList.remove('is-correct', 'is-wrong');
+          });
           toast('답안 제출 실패: ' + err.message);
         }
       }
@@ -304,13 +450,14 @@
             p_avatar: chosenAvatar
           });
           session = res;
+          finished = false;
           showPanel('wait-panel');
           toast('입장 완료! 게임 시작을 기다려 주세요.');
 
           watch(res.room_id, (table, payload) => {
             if (table === 'rooms' && payload.new) {
               const r = payload.new;
-              if (r.status === 'playing') {
+              if (r.status === 'playing' && !finished) {
                 endsAt = r.ends_at;
                 showPanel('play-panel');
                 startTimer();
@@ -323,7 +470,7 @@
 
           if (window.SR.db) {
             const { data: rData } = await window.SR.db.from('rooms').select('*').eq('id', res.room_id).single();
-            if (rData && rData.status === 'playing') {
+            if (rData && rData.status === 'playing' && !finished) {
               endsAt = rData.ends_at;
               showPanel('play-panel');
               startTimer();
