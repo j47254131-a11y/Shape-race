@@ -95,6 +95,21 @@
       }
     }
 
+    .live-rank-box {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 2px dashed var(--line);
+    }
+
+    .live-rank-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
     .hidden {
       display: none !important;
     }
@@ -102,11 +117,12 @@
 </head>
 <body>
   <div class="retro-doodles" aria-hidden="true">
-  <span class="doodle d1">⭐</span>
-  <span class="doodle d2">🍀</span>
-  <span class="doodle d3">✨</span>
-  <span class="doodle d4">🌟</span>
-</div>
+    <span class="doodle d1">⭐</span>
+    <span class="doodle d2">🍀</span>
+    <span class="doodle d3">✨</span>
+    <span class="doodle d4">🌟</span>
+  </div>
+
   <div class="wrap">
     <div style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
       <a class="btn btn-sm" href="index.html">← 홈으로</a>
@@ -156,6 +172,14 @@
 
       <div class="choices" id="q-choices"></div>
       <div id="feedback-box" class="hidden"></div>
+
+      <div class="live-rank-box">
+        <div class="live-rank-head">
+          <strong style="font-size:1rem;">📊 실시간 탐험 순위</strong>
+          <span class="pill" id="blind-status-pill" style="display:none;">🔒 막판 30초 블라인드!</span>
+        </div>
+        <div id="live-rank-list" class="rank-list" style="margin-top:8px;"></div>
+      </div>
     </section>
 
     <!-- 4. 종료 및 시상식 화면 -->
@@ -186,6 +210,8 @@
       let timerId = null;
       let locked = false;
       let finished = false;
+      let roomMeta = { blind: false, blind_last_30: true };
+      let playersMap = new Map();
 
       const params = new URLSearchParams(window.location.search);
       if (params.get('code')) {
@@ -221,12 +247,80 @@
         });
       }
 
+      function isBlindActive() {
+        if (roomMeta && roomMeta.blind) return true;
+        if (roomMeta && roomMeta.blind_last_30 !== false && endsAt) {
+          const rem = new Date(endsAt).getTime() - nowMs();
+          if (rem > 0 && rem <= 30000) return true;
+        }
+        return false;
+      }
+
+      function syncMyScoreInMap() {
+        if (!session || !session.player_id) return;
+        const existing = playersMap.get(session.player_id);
+        if (existing) {
+          playersMap.set(session.player_id, { ...existing, score: myScore });
+        }
+      }
+
+      function renderLiveLeaderboard() {
+        const listEl = document.getElementById('live-rank-list');
+        const pillEl = document.getElementById('blind-status-pill');
+        if (!listEl) return;
+
+        syncMyScoreInMap();
+        const blindNow = isBlindActive();
+        if (pillEl) {
+          pillEl.style.display = blindNow ? 'inline-flex' : 'none';
+        }
+
+        const list = Array.from(playersMap.values());
+        if (!list.length && session) {
+          list.push({
+            id: session.player_id || 'me',
+            name: document.getElementById('player-name').value.trim() || '나',
+            avatar: chosenAvatar,
+            score: myScore
+          });
+        }
+
+        const sorted = [...list].sort((a, b) => (b.score || 0) - (a.score || 0));
+        listEl.innerHTML = '';
+
+        sorted.forEach((p, idx) => {
+          const isMe = session && p.id === session.player_id;
+          listEl.appendChild(
+            el('div', { className: 'rank-row' + (isMe ? ' is-me' : '') }, [
+              el('div', { style: 'display:flex; align-items:center; gap:8px;' }, [
+                el('span', { text: blindNow ? '🔒' : `${idx + 1}위` }),
+                avatarEl(p.avatar),
+                el('span', { text: p.name + (isMe ? ' (나)' : '') })
+              ]),
+              el('span', { text: blindNow ? '🔒 ???점' : `${p.score || 0}점` })
+            ])
+          );
+        });
+      }
+
+      async function fetchPlayersList() {
+        if (!window.SR.db || !session || !session.room_id) return;
+        const { data } = await window.SR.db
+          .from('players')
+          .select('*')
+          .eq('room_id', session.room_id);
+        playersMap.clear();
+        (data || []).forEach((p) => playersMap.set(p.id, p));
+        renderLiveLeaderboard();
+      }
+
       function startTimer() {
         clearInterval(timerId);
         timerId = setInterval(() => {
           if (!endsAt || finished) return;
           const rem = new Date(endsAt).getTime() - nowMs();
           document.getElementById('play-timer').textContent = fmtTime(rem);
+          renderLiveLeaderboard();
           if (rem <= 0) {
             clearInterval(timerId);
             finishGame();
@@ -236,16 +330,9 @@
 
       async function renderAwardCeremony(containerEl) {
         containerEl.innerHTML = '';
-        let ranked = [];
+        await fetchPlayersList();
 
-        if (window.SR.db && session && session.room_id) {
-          const { data: players } = await window.SR.db
-            .from('players')
-            .select('*')
-            .eq('room_id', session.room_id);
-          ranked = [...(players || [])].sort((a, b) => (b.score || 0) - (a.score || 0));
-        }
-
+        let ranked = Array.from(playersMap.values()).sort((a, b) => (b.score || 0) - (a.score || 0));
         const myId = session && session.player_id;
         let myIndex = ranked.findIndex((p) => p.id === myId);
 
@@ -413,6 +500,7 @@
           if (typeof res.score === 'number') {
             myScore = res.score;
             document.getElementById('score-pill').textContent = '점수: ' + myScore + '점';
+            renderLiveLeaderboard();
           }
 
           const fb = document.getElementById('feedback-box');
@@ -460,27 +548,49 @@
           showPanel('wait-panel');
           toast('입장 완료! 게임 시작을 기다려 주세요.');
 
+          await fetchPlayersList();
+
           watch(res.room_id, (table, payload) => {
             if (table === 'rooms' && payload.new) {
               const r = payload.new;
+              roomMeta = {
+                blind: Boolean(r.blind),
+                blind_last_30: r.blind_last_30 !== false
+              };
+              if (r.ends_at) endsAt = r.ends_at;
+              renderLiveLeaderboard();
+
               if (r.status === 'playing' && !finished) {
-                endsAt = r.ends_at;
                 showPanel('play-panel');
                 startTimer();
                 if (!currentQ) loadNextQuestion();
               } else if (r.status === 'ended') {
                 finishGame();
               }
+            } else if (table === 'players') {
+              if (payload.eventType === 'DELETE' && payload.old) {
+                playersMap.delete(payload.old.id);
+              } else if (payload.new) {
+                playersMap.set(payload.new.id, payload.new);
+              }
+              renderLiveLeaderboard();
             }
           });
 
           if (window.SR.db) {
             const { data: rData } = await window.SR.db.from('rooms').select('*').eq('id', res.room_id).single();
-            if (rData && rData.status === 'playing' && !finished) {
+            if (rData) {
+              roomMeta = {
+                blind: Boolean(rData.blind),
+                blind_last_30: rData.blind_last_30 !== false
+              };
               endsAt = rData.ends_at;
-              showPanel('play-panel');
-              startTimer();
-              loadNextQuestion();
+              renderLiveLeaderboard();
+              if (rData.status === 'playing' && !finished) {
+                showPanel('play-panel');
+                startTimer();
+                loadNextQuestion();
+              }
             }
           }
         } catch (err) {
