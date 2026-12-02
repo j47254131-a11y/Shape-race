@@ -102,6 +102,22 @@
       points: 100
     },
     {
+      id: 'q19',
+      topic: 'perpendicular',
+      prompt: '두 직선이 서로 수직일 때, 만나는 곳에 생기는 직각의 개수는 모두 몇 개인가요?',
+      choices: ['4개', '2개', '1개', '3개'],
+      answer: '4개',
+      points: 100,
+      renderFigure: () => svgWrap('0 0 200 130', [
+        line(35, 65, 165, 65, '#1e2430'),
+        line(100, 15, 100, 115, '#1c7ed6'),
+        label(84, 52, '∟'),
+        label(116, 52, '∟'),
+        label(84, 84, '∟'),
+        label(116, 84, '∟')
+      ])
+    },
+    {
       id: 'q5',
       topic: 'parallel',
       prompt: '한 직선에 수직인 두 직선은 서로 어떤 관계인가요?',
@@ -137,6 +153,14 @@
       points: 100
     },
     {
+      id: 'q20',
+      topic: 'parallel',
+      prompt: '평행선 사이의 거리를 잴 때는 반드시 어떤 선분의 길이를 재어야 하나요?',
+      choices: ['두 직선에 모두 수직인 선분', '비스듬히 그은 선분', '가장 긴 대각선', '곡선 모양의 선분'],
+      answer: '두 직선에 모두 수직인 선분',
+      points: 100
+    },
+    {
       id: 'q8',
       topic: 'trapezoid',
       prompt: '평행한 변이 적어도 한 쌍 있는 사각형을 무엇이라고 하나요?',
@@ -153,6 +177,14 @@
       prompt: '사다리꼴의 평행한 두 변의 길이가 같아야만 사다리꼴인가요?',
       choices: ['아니다 (길이가 달라도 된다)', '그렇다 (반드시 같다)'],
       answer: '아니다 (길이가 달라도 된다)',
+      points: 100
+    },
+    {
+      id: 'q21',
+      topic: 'trapezoid',
+      prompt: '평행한 변이 두 쌍인 사각형도 사다리꼴이라고 말할 수 있나요?',
+      choices: ['네, 평행한 변이 적어도 한 쌍 있으므로 맞습니다', '아니요, 한 쌍만 있어야 합니다'],
+      answer: '네, 평행한 변이 적어도 한 쌍 있으므로 맞습니다',
       points: 100
     },
     {
@@ -183,6 +215,18 @@
       points: 100
     },
     {
+      id: 'q22',
+      topic: 'parallelogram',
+      prompt: '윗변이 8cm이고 아랫변이 8cm인 평행사변형에서, 윗변과 마주 보는 변의 길이는 몇 cm인가요?',
+      choices: ['8cm', '4cm', '16cm', '알 수 없다'],
+      answer: '8cm',
+      points: 100,
+      renderFigure: () => svgWrap('0 0 220 130', [
+        poly('68,32 184,32 152,98 36,98', '#d3f9d8'),
+        label(126, 24, '8cm')
+      ])
+    },
+    {
       id: 'q13',
       topic: 'rhombus',
       prompt: '네 변의 길이가 모두 같은 사각형을 무엇이라고 하나요?',
@@ -199,6 +243,26 @@
       prompt: '마름모에서 마주 보는 두 각의 크기는 서로 어떤가요?',
       choices: ['같다', '항상 45도다', '다르다', '합이 180도다'],
       answer: '같다',
+      points: 100
+    },
+    {
+      id: 'q23',
+      topic: 'rhombus',
+      prompt: '한 변의 길이가 6cm인 마름모의 네 변의 길이의 합(둘레)은 몇 cm인가요?',
+      choices: ['24cm', '12cm', '18cm', '36cm'],
+      answer: '24cm',
+      points: 100,
+      renderFigure: () => svgWrap('0 0 220 130', [
+        poly('110,20 172,65 110,110 48,65', '#f3d9fa'),
+        label(150, 38, '6cm')
+      ])
+    },
+    {
+      id: 'q24',
+      topic: 'rhombus',
+      prompt: '마름모는 마주 보는 두 쌍의 변이 평행하므로 평행사변형이라고 할 수 있습니다. 맞나요?',
+      choices: ['네, 맞습니다', '아니요, 틀립니다'],
+      answer: '네, 맞습니다',
       points: 100
     },
     {
@@ -238,10 +302,30 @@
       choices: ['네, 맞습니다', '아니요, 틀립니다'],
       answer: '네, 맞습니다',
       points: 100
+    },
+    {
+      id: 'q25',
+      topic: 'special',
+      prompt: '서로 마주 보는 꼭짓점을 이은 선분을 무엇이라고 하나요?',
+      choices: ['대각선', '밑변', '수선', '반지름'],
+      answer: '대각선',
+      points: 100,
+      renderFigure: () => svgWrap('0 0 220 130', [
+        poly('50,28 170,28 170,102 50,102', '#e7f5ff'),
+        line(50, 28, 170, 102, '#e03131', '5 4')
+      ])
+    },
+    {
+      id: 'q26',
+      topic: 'special',
+      prompt: '교실 칠판이나 공책 표지처럼 네 각이 모두 직각인 도형은 주로 어떤 사각형에 가까울까요?',
+      choices: ['직사각형', '사다리꼴', '마름모', '평행사변형'],
+      answer: '직사각형',
+      points: 100
     }
   ];
 
-  const DEFAULT_QUESTION_IDS = QUESTIONS.slice(0, 12).map((q) => q.id);
+  const DEFAULT_QUESTION_IDS = QUESTIONS.map((q) => q.id);
 
   window.SR_QUESTIONS = {
     TOPICS,
