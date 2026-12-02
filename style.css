@@ -1,177 +1,157 @@
-:root {
-  --bg: #fffdf7;
-  --ink: #1e2430;
-  --ink-soft: #546078;
-  --line: #1e2430;
-  --card: #ffffff;
-  --yellow: #ffd43b;
-  --yellow-d: #eab308;
-  --mint: #38d9a9;
-  --mint-d: #12b886;
-  --blue: #4dabf7;
-  --blue-d: #1c7ed6;
-  --coral: #ff6b6b;
-  --coral-d: #e03131;
-  --purple: #b197fc;
-  --purple-d: #7950f2;
-  --shadow: 0 5px 0 #1e2430;
-  --shadow-sm: 0 3px 0 #1e2430;
+/* 학생 퀴즈 시인성 및 시상식 스타일 */
+.q-card {
+  border: 2.5px solid var(--line);
+  border-radius: 20px;
+  padding: 18px;
+  background: #fffdf5;
+  margin-top: 12px;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
-html, body {
-  min-height: 100dvh;
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(circle at 12% 14%, rgba(255, 212, 59, 0.25) 0, transparent 28%),
-    radial-gradient(circle at 88% 18%, rgba(56, 217, 169, 0.22) 0, transparent 30%),
-    radial-gradient(circle at 78% 84%, rgba(77, 171, 247, 0.22) 0, transparent 30%),
-    linear-gradient(to right, rgba(30, 36, 48, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(30, 36, 48, 0.04) 1px, transparent 1px);
-  background-size: auto, auto, auto, 28px 28px, 28px 28px;
+.q-prompt-text {
+  font-size: clamp(1.15rem, 2.5vw, 1.4rem);
+  font-weight: 900;
+  line-height: 1.45;
   color: var(--ink);
-  font-family: 'Noto Sans KR', sans-serif;
-  -webkit-tap-highlight-color: transparent;
+  margin-top: 10px;
 }
 
-.glass {
-  background: var(--card);
-  border: 3px solid var(--line);
-  border-radius: 26px;
-  box-shadow: var(--shadow);
+.choices-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
 }
 
-.btn {
-  display: inline-flex;
+.choice-btn {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 13px 22px;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
   border: 2.5px solid var(--line);
   border-radius: 16px;
   background: #ffffff;
   color: var(--ink);
   font-family: 'Noto Sans KR', sans-serif;
-  font-size: 1rem;
-  font-weight: 900;
-  cursor: pointer;
-  text-decoration: none;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.12s ease;
-}
-
-.btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 5px 0 var(--line);
-}
-
-.btn:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 var(--line);
-}
-
-.btn:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-
-.btn-sm {
-  padding: 9px 14px;
-  font-size: 0.9rem;
-  border-radius: 12px;
-}
-
-.btn-lg {
-  padding: 15px 26px;
-  font-size: 1.1rem;
-  border-radius: 18px;
-}
-
-.btn-yellow {
-  background: var(--yellow);
-}
-
-.btn-mint {
-  background: var(--mint);
-}
-
-.btn-blue {
-  background: var(--blue);
-  color: #ffffff;
-}
-
-.btn-coral {
-  background: var(--coral);
-  color: #ffffff;
-}
-
-.btn-purple {
-  background: var(--purple);
-  color: #ffffff;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  background: #ffffff;
-  color: var(--ink);
-  font-family: 'Noto Sans KR', sans-serif;
-  font-size: 0.88rem;
+  font-size: 1.02rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 2px 0 var(--line);
+  box-shadow: 0 3px 0 var(--line);
   transition: transform 0.1s ease, background 0.12s ease;
 }
 
-.chip.active {
-  background: var(--yellow);
-  transform: translateY(-1px);
+.choice-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: #fff9db;
 }
 
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 2px solid var(--line);
+.choice-btn:disabled {
+  cursor: default;
+  opacity: 0.92;
+}
+
+.choice-num {
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
-  background: #f8f9fa;
-  font-size: 0.85rem;
-  font-weight: 800;
-}
-
-.avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  border: 2.5px solid var(--line);
+  border: 2px solid var(--line);
+  background: #f1f3f5;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.45rem;
-  background: #fff9db;
-  box-shadow: 0 2px 0 var(--line);
+  font-size: 0.9rem;
+  font-weight: 900;
   flex-shrink: 0;
 }
 
-.avatar.av-panda { background: #e7f5ff; }
-.avatar.av-fox { background: #fff0e6; }
-.avatar.av-frog { background: #ebfbee; }
-.avatar.av-bunny { background: #f8f0fc; }
-.avatar.av-tiger { background: #fff9db; }
-.avatar.av-penguin { background: #e3fafc; }
+.choice-btn.is-correct {
+  background: #d3f9d8;
+  border-color: var(--mint-d);
+}
 
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50
+.choice-btn.is-wrong {
+  background: #ffe3e3;
+  border-color: var(--coral-d);
+}
+
+.feedback-banner {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 2.5px solid var(--line);
+  font-weight: 900;
+  font-size: 1rem;
+}
+
+.feedback-banner.ok {
+  background: #ebfbee;
+}
+
+.feedback-banner.no {
+  background: #fff5f5;
+}
+
+.ceremony-header {
+  text-align: center;
+  padding: 12px 8px 4px;
+}
+
+.ceremony-title {
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  font-weight: 900;
+  margin-top: 6px;
+}
+
+.podium-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+  align-items: end;
+}
+
+.podium-card {
+  border: 2.5px solid var(--line);
+  border-radius: 20px;
+  padding: 14px 12px;
+  text-align: center;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.podium-card.rank-1 {
+  background: #fff3bf;
+  transform: translateY(-6px);
+}
+
+.podium-card.rank-2 {
+  background: #f1f3f5;
+}
+
+.podium-card.rank-3 {
+  background: #ffe8cc;
+}
+
+.rank-list {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: #ffffff;
+  font-weight: 800;
+}
+
+.rank-row.is-me {
+  background: #e7f5ff;
+}
