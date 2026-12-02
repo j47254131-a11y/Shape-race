@@ -241,6 +241,40 @@
         return arr;
       }
 
+      function getTimeMs(player) {
+        const raw = player && (player.updated_at || player.created_at);
+        if (!raw) return Number.MAX_SAFE_INTEGER;
+        const ms = new Date(raw).getTime();
+        return Number.isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms;
+      }
+
+      function sortAndRankPlayers(list) {
+        const sorted = [...(list || [])].sort((a, b) => {
+          const scoreDiff = (b.score || 0) - (a.score || 0);
+          if (scoreDiff !== 0) return scoreDiff;
+
+          const timeDiff = getTimeMs(a) - getTimeMs(b);
+          if (timeDiff !== 0) return timeDiff;
+
+          return String(a.id || '').localeCompare(String(b.id || ''));
+        });
+
+        let currentRank = 1;
+        sorted.forEach((p, idx) => {
+          if (idx > 0) {
+            const prev = sorted[idx - 1];
+            const sameScore = (p.score || 0) === (prev.score || 0);
+            const sameTime = getTimeMs(p) === getTimeMs(prev);
+            if (!(sameScore && sameTime)) {
+              currentRank = idx + 1;
+            }
+          }
+          p._rank = currentRank;
+        });
+
+        return sorted;
+      }
+
       function showPanel(id) {
         ['join-panel', 'wait-panel', 'play-panel', 'end-panel'].forEach((pid) => {
           document.getElementById(pid).classList.toggle('hidden', pid !== id);
@@ -260,7 +294,11 @@
         if (!session || !session.player_id) return;
         const existing = playersMap.get(session.player_id);
         if (existing) {
-          playersMap.set(session.player_id, { ...existing, score: myScore });
+          playersMap.set(session.player_id, {
+            ...existing,
+            score: myScore,
+            updated_at: new Date().toISOString()
+          });
         }
       }
 
@@ -281,19 +319,20 @@
             id: session.player_id || 'me',
             name: document.getElementById('player-name').value.trim() || '나',
             avatar: chosenAvatar,
-            score: myScore
+            score: myScore,
+            updated_at: new Date().toISOString()
           });
         }
 
-        const sorted = [...list].sort((a, b) => (b.score || 0) - (a.score || 0));
+        const ranked = sortAndRankPlayers(list);
         listEl.innerHTML = '';
 
-        sorted.forEach((p, idx) => {
+        ranked.forEach((p) => {
           const isMe = session && p.id === session.player_id;
           listEl.appendChild(
             el('div', { className: 'rank-row' + (isMe ? ' is-me' : '') }, [
               el('div', { style: 'display:flex; align-items:center; gap:8px;' }, [
-                el('span', { text: blindNow ? '🔒' : `${idx + 1}위` }),
+                el('span', { text: blindNow ? '🔒' : `${p._rank}위` }),
                 avatarEl(p.avatar),
                 el('span', { text: p.name + (isMe ? ' (나)' : '') })
               ]),
@@ -332,23 +371,21 @@
         containerEl.innerHTML = '';
         await fetchPlayersList();
 
-        let ranked = Array.from(playersMap.values()).sort((a, b) => (b.score || 0) - (a.score || 0));
+        const list = Array.from(playersMap.values());
         const myId = session && session.player_id;
-        let myIndex = ranked.findIndex((p) => p.id === myId);
-
-        if (myIndex === -1 && session) {
-          ranked.push({
+        if (!list.some((p) => p.id === myId) && session) {
+          list.push({
             id: myId || 'me',
             name: document.getElementById('player-name').value.trim() || '나',
             avatar: chosenAvatar,
-            score: myScore
+            score: myScore,
+            updated_at: new Date().toISOString()
           });
-          ranked.sort((a, b) => (b.score || 0) - (a.score || 0));
-          myIndex = ranked.findIndex((p) => p.id === (myId || 'me'));
         }
 
-        const myRank = myIndex >= 0 ? myIndex + 1 : 1;
-        const myEntry = myIndex >= 0 ? ranked[myIndex] : { score: myScore };
+        const ranked = sortAndRankPlayers(list);
+        const myEntry = ranked.find((p) => p.id === myId) || ranked[0] || { _rank: 1, score: myScore };
+        const myRank = myEntry._rank || 1;
         const medals = ['🥇', '🥈', '🥉'];
         const titleBadge =
           myRank === 1
@@ -372,9 +409,10 @@
         if (top3.length) {
           const podium = el('div', { className: 'podium-grid' });
           top3.forEach((p, i) => {
+            const medalOrRank = p._rank <= 3 ? medals[p._rank - 1] : `${p._rank}위`;
             podium.appendChild(
-              el('div', { className: `podium-card rank-${i + 1}` }, [
-                el('div', { style: 'font-size:1.6rem; font-weight:900;', text: medals[i] || `${i + 1}등` }),
+              el('div', { className: `podium-card rank-${Math.min(p._rank, 3)}` }, [
+                el('div', { style: 'font-size:1.6rem; font-weight:900;', text: medalOrRank }),
                 el('div', { style: 'margin:8px 0;' }, [avatarEl(p.avatar)]),
                 el('div', { style: 'font-weight:900; font-size:1.05rem;', text: p.name }),
                 el('div', {
@@ -388,11 +426,11 @@
         }
 
         const listEl = el('div', { className: 'rank-list' });
-        ranked.forEach((p, idx) => {
-          const isMe = myId ? p.id === myId : idx === myIndex;
+        ranked.forEach((p) => {
+          const isMe = myId ? p.id === myId : false;
           listEl.appendChild(
             el('div', { className: 'rank-row' + (isMe ? ' is-me' : '') }, [
-              el('span', { text: `${idx + 1}위 · ${p.name}` + (isMe ? ' (나)' : '') }),
+              el('span', { text: `${p._rank}위 · ${p.name}` + (isMe ? ' (나)' : '') }),
               el('span', { text: `${p.score || 0}점` })
             ])
           );
